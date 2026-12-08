@@ -293,6 +293,53 @@ test('should not escape a dollar sign in a gremlin query argument', () => {
     });
 });
 
+test('should escape a double quote in a gremlin query argument', () => {
+    const result = resolveGraphDBQueryFromAppSyncEvent({
+        field: 'getAirportWithGremlin',
+        arguments: { code: 'a"b' },
+        selectionSetGraphQL: '{ city }'
+    });
+
+    // the double quote is escaped so the value is preserved as string content
+    expect(result).toMatchObject({
+        query: "g.V().has('airport', 'code', 'a\\\"b').elementMap()",
+        parameters: {},
+        language: 'gremlin'
+    });
+});
+
+test('should resolve a double-quoted gremlin placeholder to a single-quoted literal', () => {
+    const result = resolveGraphDBQueryFromAppSyncEvent({
+        field: 'getAirportWithGremlinDoubleQuotedArg',
+        arguments: { code: 'SEA' },
+        selectionSetGraphQL: '{ city }'
+    });
+
+    // a double-quoted placeholder resolves to the same single-quoted literal as a
+    // single-quoted placeholder
+    expect(result).toMatchObject({
+        query: "g.V().has('airport', 'code', 'SEA').elementMap()",
+        parameters: {},
+        language: 'gremlin'
+    });
+});
+
+test('should escape a double quote for a placeholder embedded in a double-quoted string', () => {
+    const result = resolveGraphDBQueryFromAppSyncEvent({
+        field: 'getAirportWithGremlinEmbeddedArg',
+        arguments: { code: 'a"b' },
+        selectionSetGraphQL: '{ city }'
+    });
+
+    // the placeholder is not a complete literal; the value's double quote is escaped so the
+    // value is preserved within the author's surrounding string
+    expect(result).toMatchObject({
+        query: "g.V().has('airport', 'code', \"prefix'a\\\"b'\").elementMap()",
+        parameters: {},
+        language: 'gremlin'
+    });
+});
+
 test('should resolve app sync event gremlin query without arguments or selection set', () => {
     const result = resolveGraphDBQueryFromAppSyncEvent({
         field: 'getCountriesCount',
