@@ -340,6 +340,18 @@ test('should escape a double quote for a placeholder embedded in a double-quoted
     });
 });
 
+test('should quote a numeric value for a double-quoted gremlin placeholder', () => {
+    const result = resolveGraphDBQuery({queryObjOrStr: 'query MyQuery {\n getAirportWithGremlinDoubleQuotedArg(code: 22) {\n city\n }\n }\n'});
+
+    // a double-quoted placeholder marks the value as a string, so a numeric value is quoted,
+    // as with a single-quoted placeholder
+    expect(result).toMatchObject({
+        query: "g.V().has('airport', 'code', '22').elementMap()",
+        parameters: {},
+        language: 'gremlin'
+    });
+});
+
 test('should resolve app sync event gremlin query without arguments or selection set', () => {
     const result = resolveGraphDBQueryFromAppSyncEvent({
         field: 'getCountriesCount',

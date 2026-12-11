@@ -13,6 +13,12 @@
   },
   {
     "type": "Query",
+    "field": "getAirportWithGremlinDoubleQuotedArg",
+    "action": "add",
+    "value": "getAirportWithGremlinDoubleQuotedArg(code:String): Airport @graphQuery(statement: \"g.V().has('airport', 'code', \\\"$code\\\").elementMap()\")"
+  },
+  {
+    "type": "Query",
     "field": "getContinentsWithGremlin",
     "action": "add",
     "value": "getContinentsWithGremlin: [Continent] @cypher(statement: \"g.V().hasLabel('continent').order().elementMap().fold()\")"

@@ -104,6 +104,18 @@
     }
   },
   {
+    "description": "graphQuery Gremlin double-quoted placeholder: Query using a double-quoted Gremlin placeholder",
+    "note": "This query may fail with neptune analytics or have different expected results",
+    "query": "query MyQuery {\n getAirportWithGremlinDoubleQuotedArg(code: \"SEA\") {\n _id\n city\n runways\n }\n }\n",
+    "expected": {
+      "getAirportWithGremlinDoubleQuotedArg": {
+        "_id": "22",
+        "city": "Seattle",
+        "runways": 3
+      }
+    }
+  },
+  {
     "description": "graphQuery Gremlin type array: Query using Gremlin returning a type array",
     "note": "This query may fail with neptune analytics or have different expected results",
     "query": "query MyQuery {\n getContinentsWithGremlin {\n code\n }\n }\n",
