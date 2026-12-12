@@ -14,6 +14,10 @@ permissions and limitations under the License.
 
 # amazon-neptune-for-graphql CHANGELOG
 
+## Unreleased
+### Bug Fixes
+* Fixed Gremlin `@graphQuery` statements with a double-quoted argument placeholder not resolving consistently with single-quoted placeholders ([#188](https://github.com/aws/amazon-neptune-for-graphql/pull/188))
+
 ## Release v2.2.0
 
 ### Improvements

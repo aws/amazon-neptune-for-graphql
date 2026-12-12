@@ -1413,25 +1413,30 @@ function getFieldsAlias(typeName) {
 const GREMLIN_ESCAPES = {
     '\\': '\\\\',
     "'": "\\'",
+    '"': '\\"',
     '\n': '\\n',
     '\t': '\\t'
 };
 
 
 /**
- * Matches a `@graphQuery` argument placeholder, either quoted as `'$name'` or bare as
- * `$name`. The name follows the graphQL rule for argument names.
+ * Matches a `@graphQuery` argument placeholder: quoted as `'$name'` or `"$name"`, or bare
+ * as `$name`. The name follows the graphQL rule for argument names.
+ *
+ * The quote character is captured and back-referenced (`\1`) so a placeholder is treated as
+ * quoted only when wrapped in a matching pair of quotes. A placeholder written with either
+ * quote style resolves to the same single-quoted literal.
  */
-const GREMLIN_ARGUMENT_PLACEHOLDER = /'\$([_A-Za-z][_0-9A-Za-z]*)'|\$([_A-Za-z][_0-9A-Za-z]*)/g;
+const GREMLIN_ARGUMENT_PLACEHOLDER = /(['"])\$([_A-Za-z][_0-9A-Za-z]*)\1|\$([_A-Za-z][_0-9A-Za-z]*)/g;
 
 
 /**
  * Escapes a value for inclusion in a Gremlin single-quoted string literal.
  *
  * Neptune's Gremlin endpoint does not support query bindings, so argument values are
- * inlined into the query text. Backslash and quote are escaped so that a value cannot
- * terminate the literal and be read as query syntax. Newline and tab use their named
- * escapes; any other control character is emitted as \uXXXX.
+ * inlined into the query text. Backslash and both quote characters are escaped so the value
+ * is represented faithfully as string content whichever quote style surrounds it. Newline
+ * and tab use their named escapes; any other control character is emitted as \uXXXX.
  *
  * `$` is deliberately not escaped. Neptune accepts it bare and rejects `\$` with a parse
  * error, even though the Groovy escaping rules its documentation references include `\$`.
@@ -1440,7 +1445,7 @@ const GREMLIN_ARGUMENT_PLACEHOLDER = /'\$([_A-Za-z][_0-9A-Za-z]*)'|\$([_A-Za-z][
  * @returns {string} the escaped value, without surrounding quotes
  */
 function escapeGremlinStringLiteral(value) {
-    return value.replace(/[\\'\u0000-\u001f\u007f]/g, ch =>
+    return value.replace(/[\\'"\u0000-\u001f\u007f]/g, ch =>
         GREMLIN_ESCAPES[ch] ?? '\\u' + ch.codePointAt(0).toString(16).padStart(4, '0'));
 }
 
@@ -1482,13 +1487,14 @@ function resolveGremlinQuery(obj, querySchemaInfo) {
     replaceVariableArgsWithValues(selection, querySchemaInfo.variables);
     const argumentsByName = new Map(selection.arguments.map(arg => [arg.name.value, arg.value]));
 
-    // A single pass over the statement: replacement text is not rescanned, so a value
-    // containing a `$` cannot be read as another argument's placeholder, and argument names
-    // that share a prefix cannot match each other. A placeholder written with quotes yields
-    // a quoted literal.
+    // A single pass over the statement: replacement text is not rescanned, so a `$` in a
+    // value is not matched as another placeholder, and argument names that share a prefix do
+    // not match each other. A placeholder written with quotes, single or double, yields a
+    // single-quoted literal; a bare placeholder yields a number for a numeric value and a
+    // single-quoted literal otherwise.
     gremlinQuery.query = querySchemaInfo.graphQuery.replace(
         GREMLIN_ARGUMENT_PLACEHOLDER,
-        (match, quotedName, bareName) => {
+        (match, quoteChar, quotedName, bareName) => {
             const valueNode = argumentsByName.get(quotedName ?? bareName);
             return valueNode === undefined ? match : toGremlinLiteral(valueNode, quotedName !== undefined);
         });

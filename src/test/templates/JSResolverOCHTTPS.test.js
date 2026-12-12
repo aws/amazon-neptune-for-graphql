@@ -293,6 +293,49 @@ test('should not escape a dollar sign in a gremlin query argument', () => {
     });
 });
 
+test('should escape a double quote in a gremlin query argument', () => {
+    const result = resolveGraphDBQueryFromAppSyncEvent({
+        field: 'getAirportWithGremlin',
+        arguments: { code: 'a"b' },
+        selectionSetGraphQL: '{ city }'
+    });
+
+    // the double quote is escaped so the value is preserved as string content
+    expect(result).toMatchObject({
+        query: "g.V().has('airport', 'code', 'a\\\"b').elementMap()",
+        parameters: {},
+        language: 'gremlin'
+    });
+});
+
+test('should resolve a double-quoted gremlin placeholder to a single-quoted literal', () => {
+    const result = resolveGraphDBQueryFromAppSyncEvent({
+        field: 'getAirportWithGremlinDoubleQuotedArg',
+        arguments: { code: 'SEA' },
+        selectionSetGraphQL: '{ city }'
+    });
+
+    // a double-quoted placeholder resolves to the same single-quoted literal as a
+    // single-quoted placeholder
+    expect(result).toMatchObject({
+        query: "g.V().has('airport', 'code', 'SEA').elementMap()",
+        parameters: {},
+        language: 'gremlin'
+    });
+});
+
+test('should quote a numeric value for a double-quoted gremlin placeholder', () => {
+    const result = resolveGraphDBQuery({queryObjOrStr: 'query MyQuery {\n getAirportWithGremlinDoubleQuotedArg(code: 22) {\n city\n }\n }\n'});
+
+    // a double-quoted placeholder marks the value as a string, so a numeric value is quoted,
+    // as with a single-quoted placeholder
+    expect(result).toMatchObject({
+        query: "g.V().has('airport', 'code', '22').elementMap()",
+        parameters: {},
+        language: 'gremlin'
+    });
+});
+
 test('should resolve app sync event gremlin query without arguments or selection set', () => {
     const result = resolveGraphDBQueryFromAppSyncEvent({
         field: 'getCountriesCount',
