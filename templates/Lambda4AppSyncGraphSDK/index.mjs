@@ -43,7 +43,7 @@ function onError(context, error) {
 }
 
 function log(message) {
-    if (process.env.LOGGING_ENABLED) {
+    if (process.env.LOGGING_ENABLED === 'true') {
         console.log(message);
     }
 }

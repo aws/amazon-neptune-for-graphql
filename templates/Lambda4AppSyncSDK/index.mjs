@@ -10,7 +10,7 @@ import {
 } from './output.resolver.graphql.js';
 import { decompressGzipToString, injectAwsScalarDefinitions } from './util.mjs';
 
-const LOGGING_ENABLED = process.env.LOGGING_ENABLED;
+const LOGGING_ENABLED = process.env.LOGGING_ENABLED === 'true';
 
 const config = {            
     endpoint: `https://${process.env.NEPTUNE_HOST}:${process.env.NEPTUNE_PORT}`
