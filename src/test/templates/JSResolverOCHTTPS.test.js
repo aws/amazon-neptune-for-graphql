@@ -1,4 +1,4 @@
-import { initSchema, resolveGraphDBQueryFromAppSyncEvent, resolveGraphDBQuery, resolveGraphDBQueryFromEvent, assertGremlinArgumentPlaceholdersAreIsolated } from '../../../templates/JSResolverOCHTTPS.js'
+import { initSchema, resolveGraphDBQueryFromAppSyncEvent, resolveGraphDBQuery, resolveGraphDBQueryFromEvent, assertGremlinArgumentPlaceholdersAreIsolated, gremlinElementToJson, refactorGremlinqueryOutput } from '../../../templates/JSResolverOCHTTPS.js'
 import {readFileSync} from "fs";
 import {schemaParser} from "../../schemaParser.js";
 import {validatedSchemaModel} from "../../schemaModelValidator.js";
@@ -1849,4 +1849,58 @@ test('should log detailed error when GraphQL selection set field type cannot be 
     );
     
     consoleSpy.mockRestore();
+});
+
+describe('gremlinElementToJson', () => {
+    const fieldsAlias = { id: 'id', code: 'code', desc: 'desc' };
+
+    function gremlinMap(entries) {
+        return { '@type': 'g:Map', '@value': entries };
+    }
+
+    const label = { '@type': 'g:T', '@value': 'label' };
+    const idKey = { '@type': 'g:T', '@value': 'id' };
+
+    test('produces valid JSON with typed id and string fields', () => {
+        const element = gremlinMap([
+            label, 'airport',
+            idKey, { '@type': 'g:Int64', '@value': 123 },
+            'code', 'ATL'
+        ]);
+        const json = gremlinElementToJson(element, fieldsAlias);
+        expect(JSON.parse(json)).toEqual({ type: 'airport', id: 123, code: 'ATL' });
+    });
+
+    test('escapes string values that contain quotes so the result stays valid JSON', () => {
+        const element = gremlinMap([
+            label, 'airport',
+            'desc', 'Hartsfield "Jackson"'
+        ]);
+        const json = gremlinElementToJson(element, fieldsAlias);
+        // Old concatenation produced invalid JSON here; JSON.parse must now succeed.
+        expect(JSON.parse(json)).toEqual({ type: 'airport', desc: 'Hartsfield "Jackson"' });
+    });
+
+    test('refactorGremlinqueryOutput emits a parseable array for a g:List of maps', () => {
+        const element = gremlinMap([label, 'airport', 'code', 'ATL']);
+        const result = {
+            '@type': 'g:List',
+            '@value': [ { '@type': 'g:List', '@value': [element] } ]
+        };
+        const out = refactorGremlinqueryOutput(result, fieldsAlias);
+        expect(JSON.parse(out)).toEqual([{ type: 'airport', code: 'ATL' }]);
+    });
+
+    test('refactorGremlinqueryOutput returns json null for an empty result set', () => {
+        // A single-node gremlin field that matches nothing returns an empty result set;
+        // it should resolve to null rather than throwing while reading a missing element.
+        const result = refactorGremlinqueryOutput({ '@type': 'g:List', '@value': [] }, {});
+        expect(result).toBe('null');
+        expect(JSON.parse(result)).toBeNull();
+    });
+
+    test('refactorGremlinqueryOutput returns a scalar result unchanged', () => {
+        const countResult = { '@type': 'g:List', '@value': [{ '@type': 'g:Int64', '@value': 237 }] };
+        expect(refactorGremlinqueryOutput(countResult, {})).toBe(237);
+    });
 });

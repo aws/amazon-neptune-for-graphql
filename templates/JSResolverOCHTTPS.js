@@ -1310,33 +1310,39 @@ function resolveOpenCypherQuery(obj, querySchemaInfo) {
 }
 
 
-function gremlinElementToJson(o, fieldsAlias) {
-    let data = '';
-    let isKey = true;
-    data += '{';
+export function gremlinElementToJson(o, fieldsAlias) {
+    // A Gremlin g:Map encodes its entries as a flat [key, value, key, value, ...] array. Keys
+    // are either a typed T token (label/id) or a plain property-name string; values are either a
+    // plain string or a typed scalar. Build a plain object and serialise it with JSON.stringify
+    // so string values are escaped rather than concatenated into the output verbatim.
+    const result = {};
+    let currentKey = null;
+    let expectKey = true;
     o['@value'].forEach(v => {
         if (v['@value'] != undefined) {
-            if (v['@value'] == 'label')
-                data += '"type":';
-            if (v['@value'] == 'id')
-                //data += '"id":';
-                data += '"' + fieldsAlias["id"] + '":';
-            if (v['@type'] == 'g:Int32' || v['@type'] == 'g:Double' || v['@type'] == 'g:Int64')
-                data += v['@value'] + ', ';
-            isKey = !isKey;
-        } else {
-            if (isKey) {
-                data += '"' + fieldsAlias[v] + '":';
-                isKey = false;
+            if (v['@value'] == 'label') {
+                currentKey = 'type';
+                expectKey = false;
+            } else if (v['@value'] == 'id') {
+                currentKey = fieldsAlias['id'];
+                expectKey = false;
             } else {
-                data += '"' + v + '", ';
-                isKey = true;
+                if (v['@type'] == 'g:Int32' || v['@type'] == 'g:Double' || v['@type'] == 'g:Int64') {
+                    result[currentKey] = v['@value'];
+                }
+                expectKey = true;
+            }
+        } else {
+            if (expectKey) {
+                currentKey = fieldsAlias[v];
+                expectKey = false;
+            } else {
+                result[currentKey] = v;
+                expectKey = true;
             }
         }
     });
-    data = data.substring(0, data.length - 2);
-    data += '}';
-    return data;
+    return JSON.stringify(result);
 }
 
 
@@ -1344,6 +1350,13 @@ export function refactorGremlinqueryOutput(queryResult, fieldsAlias) {
 
     //const r = JSON.parse(queryResult).result.data;
     const r = queryResult;
+
+    if (r['@value'].length === 0) {
+        // A gremlin query that matched nothing returns an empty result set. Return a JSON
+        // null so the caller resolves the field to null, instead of throwing while reading
+        // an element that is not present.
+        return 'null';
+    }
 
     let data = '';
     let isScalar = false;
