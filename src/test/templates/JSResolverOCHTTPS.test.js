@@ -1,4 +1,4 @@
-import { initSchema, resolveGraphDBQueryFromAppSyncEvent, resolveGraphDBQuery, resolveGraphDBQueryFromEvent } from '../../../templates/JSResolverOCHTTPS.js'
+import { initSchema, resolveGraphDBQueryFromAppSyncEvent, resolveGraphDBQuery, resolveGraphDBQueryFromEvent, assertGremlinArgumentPlaceholdersAreIsolated } from '../../../templates/JSResolverOCHTTPS.js'
 import {readFileSync} from "fs";
 import {schemaParser} from "../../schemaParser.js";
 import {validatedSchemaModel} from "../../schemaModelValidator.js";
@@ -333,6 +333,57 @@ test('should quote a numeric value for a double-quoted gremlin placeholder', () 
         query: "g.V().has('airport', 'code', '22').elementMap()",
         parameters: {},
         language: 'gremlin'
+    });
+});
+
+test('should reject a gremlin placeholder embedded in a single-quoted string (resolver)', () => {
+    expect(() => resolveGraphDBQueryFromAppSyncEvent({
+        field: 'getAirportWithGremlinEmbeddedPrefix',
+        arguments: { code: 'SEA' },
+        selectionSetGraphQL: '{ city }'
+    })).toThrow(/placeholder \$code/);
+});
+
+test('should reject a gremlin placeholder embedded in a vertex id string (resolver)', () => {
+    expect(() => resolveGraphDBQueryFromAppSyncEvent({
+        field: 'getAirportWithGremlinIdPrefix',
+        arguments: { id: '1' },
+        selectionSetGraphQL: '{ city }'
+    })).toThrow(/placeholder \$id/);
+});
+
+describe('assertGremlinArgumentPlaceholdersAreIsolated', () => {
+    // a placeholder embedded in a string literal with other text must be rejected
+    const embedded = [
+        "g.V().has('airport', 'code', 'K$code').elementMap()",
+        "g.V().has('airport', 'code', '$code-X').elementMap()",
+        "g.V().has('airport', 'code', ' $code ').elementMap()",
+        "g.V().has('airport', 'code', 'say \"$code\" here').elementMap()",
+        "g.V().has('airport', 'code', TextP.regex('^$code')).elementMap()",
+        "g.V('airport-$id').elementMap()",
+        "g.V().has('airport', 'code', '$a$b').elementMap()"
+    ];
+    test.each(embedded)('rejects embedded placeholder: %s', (statement) => {
+        expect(() => assertGremlinArgumentPlaceholdersAreIsolated(statement, ['code', 'id', 'a', 'b']))
+            .toThrow(/complete quoted value|bare \$/);
+    });
+
+    // complete quoted tokens, bare placeholders, and non-argument $text are allowed
+    const allowed = [
+        "g.V().has('airport', 'code', '$code').elementMap()",
+        "g.V().has('airport', 'code', \"$code\").elementMap()",
+        "g.V().has('airport', 'runways', $runways).elementMap()",
+        "g.V().has('airport', 'code', '$notAnArg').elementMap()",
+        "g.V().hasLabel('country').count()"
+    ];
+    test.each(allowed)('allows: %s', (statement) => {
+        expect(() => assertGremlinArgumentPlaceholdersAreIsolated(statement, ['code', 'runways']))
+            .not.toThrow();
+    });
+
+    test('does nothing when the field has no arguments', () => {
+        expect(() => assertGremlinArgumentPlaceholdersAreIsolated("g.V('airport-$id').elementMap()", []))
+            .not.toThrow();
     });
 });
 

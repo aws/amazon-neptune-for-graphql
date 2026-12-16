@@ -15,7 +15,7 @@ import { helpTxt } from './help.js';
 import { graphDBInferenceSchema } from './graphdb.js';
 import { changeGraphQLSchema, validateReturnTypes } from './changes.js';
 import { schemaParser, schemaStringify } from './schemaParser.js';
-import { validatedSchemaModel } from './schemaModelValidator.js';
+import { validatedSchemaModel, assertSchemaGremlinPlaceholdersAreIsolated } from './schemaModelValidator.js';
 import { getNeptuneSchema, setGetNeptuneSchemaParameters } from './NeptuneSchema.js';
 import { createUpdateAWSpipeline, removeAWSpipelineResources } from './pipelineResources.js'
 import { createAWSpipelineCDK } from './CDKPipelineApp.js'
@@ -562,6 +562,15 @@ async function main() {
             queryPrefix: inputQueryPrefix,
             mutationPrefix: inputMutationPrefix
         });
+
+        // Reject unsupported Gremlin @graphQuery argument placeholders before generating the
+        // resolver, so authors see the problem at generation time rather than at query time.
+        try {
+            assertSchemaGremlinPlaceholdersAreIsolated(schemaModel);
+        } catch (err) {
+            loggerError('Schema validation failed', err);
+            process.exit(1);
+        }
 
         // Generate schema for resolver
         const queryDataModelJSON = JSON.stringify(schemaModel, null, 2);
