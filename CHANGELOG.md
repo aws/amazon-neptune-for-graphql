@@ -14,6 +14,12 @@ permissions and limitations under the License.
 
 # amazon-neptune-for-graphql CHANGELOG
 
+## Unreleased
+### Bug Fixes
+* Rejected Gremlin `@graphQuery` argument placeholders embedded in a string literal (for example `'K$code'` or `'airport-$id'`), which could not be substituted consistently, reporting them at generation time and in the generated resolver
+* Fixed Gremlin `@graphQuery` results with string values containing a double quote producing invalid JSON
+* Fixed a Gremlin `@graphQuery` returning an empty result set throwing instead of resolving the field to null
+* Fixed the AppSync Lambda templates logging requests when `LOGGING_ENABLED` was set to the string `"false"`
 ## Release v2.2.1
 ### Bug Fixes
 * Fixed Gremlin `@graphQuery` statements with a double-quoted argument placeholder not resolving consistently with single-quoted placeholders ([#188](https://github.com/aws/amazon-neptune-for-graphql/pull/188))
