@@ -1,4 +1,4 @@
-# Detailed AWS Resources - v2.2.1
+# Detailed AWS Resources
 
 Steps:
 

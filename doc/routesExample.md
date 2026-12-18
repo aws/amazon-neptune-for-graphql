@@ -1,4 +1,4 @@
-# Air Routes Example: Starting from a Neptune database with data - v2.2.1
+# Air Routes Example: Starting from a Neptune database with data
 
 Amazon Neptune uses the Air Routes dataset in several Notebook tutorials. If you
 don't have a Neptune database with the Air Routes data you can create a new
