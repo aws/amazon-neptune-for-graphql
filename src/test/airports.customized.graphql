@@ -356,6 +356,8 @@ type Query {
   getAirportsWithGremlinBareArgs(runways: Int, runwaysMin: Int): [Airport] @graphQuery(statement: "g.V().has('airport', 'runways', $runways).has('longest', $runwaysMin).elementMap().fold()")
   getAirportWithGremlinRepeatedArg(code: String): Airport @graphQuery(statement: "g.V().has('airport', 'code', '$code').has('icao', '$code').elementMap()")
   getAirportWithGremlinDoubleQuotedArg(code: String): Airport @graphQuery(statement: "g.V().has('airport', 'code', \"$code\").elementMap()")
+  getAirportWithGremlinEmbeddedPrefix(code: String): Airport @graphQuery(statement: "g.V().has('airport', 'code', 'K$code').elementMap()")
+  getAirportWithGremlinIdPrefix(id: ID): Airport @graphQuery(statement: "g.V('airport-$id').elementMap()")
   getCountriesCount: Int @graphQuery(statement: "g.V().hasLabel('country').count()")
 }
 

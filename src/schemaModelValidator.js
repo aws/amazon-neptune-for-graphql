@@ -15,6 +15,7 @@ import { GraphQLID, print } from 'graphql';
 import {gql} from 'graphql-tag'
 import { loggerInfo, yellow } from "./logger.js";
 import { AWS_APPSYNC_SCALARS } from './util.js';
+import { assertGremlinArgumentPlaceholdersAreIsolated } from '../templates/JSResolverOCHTTPS.js';
 
 // TODO change variables to local scope instead of global so this module can be used against multiple schemas
 const typesToAdd = [];
@@ -444,4 +445,38 @@ function validatedSchemaModel (schemaModel, { queryPrefix = '', mutationPrefix =
 }
 
 
-export { validatedSchemaModel };
+/**
+ * Checks every Gremlin @graphQuery statement in the schema so an unsupported argument placeholder
+ * is reported at generation time instead of only when the query runs. A placeholder must be a
+ * complete quoted value ('$name' or "$name") or a bare $name; one embedded in a string literal
+ * with other text is rejected. Mirrors the check applied by the generated resolver at runtime.
+ *
+ * @param {object} schemaModel the parsed GraphQL schema AST
+ * @throws {GraphQLError} when a field declares a Gremlin statement with an embedded placeholder
+ */
+function assertSchemaGremlinPlaceholdersAreIsolated(schemaModel) {
+    schemaModel.definitions.forEach(def => {
+        if (def.kind !== 'ObjectTypeDefinition' || !def.fields) {
+            return;
+        }
+        def.fields.forEach(field => {
+            if (!field.directives) {
+                return;
+            }
+            field.directives.forEach(directive => {
+                const name = directive.name.value;
+                if (name !== 'graphQuery' && name !== 'cypher' && name !== 'Cypher') {
+                    return;
+                }
+                const statement = directive.arguments?.[0]?.value?.value;
+                if (typeof statement !== 'string' || !statement.startsWith('g.V')) {
+                    return;
+                }
+                const argNames = (field.arguments ?? []).map(arg => arg.name.value);
+                assertGremlinArgumentPlaceholdersAreIsolated(statement, argNames);
+            });
+        });
+    });
+}
+
+export { validatedSchemaModel, assertSchemaGremlinPlaceholdersAreIsolated };

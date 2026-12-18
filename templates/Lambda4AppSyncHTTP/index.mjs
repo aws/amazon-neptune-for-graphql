@@ -5,7 +5,7 @@ import { initSchema, resolveGraphDBQueryFromAppSyncEvent } from './output.resolv
 import { queryNeptune } from "./queryHttpNeptune.mjs";
 import { decompressGzipToString, injectAwsScalarDefinitions } from './util.mjs';
 
-const LOGGING_ENABLED = process.env.LOGGING_ENABLED;
+const LOGGING_ENABLED = process.env.LOGGING_ENABLED === 'true';
 
 const {
     AWS_ACCESS_KEY_ID,

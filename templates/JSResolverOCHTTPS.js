@@ -1310,33 +1310,39 @@ function resolveOpenCypherQuery(obj, querySchemaInfo) {
 }
 
 
-function gremlinElementToJson(o, fieldsAlias) {
-    let data = '';
-    let isKey = true;
-    data += '{';
+export function gremlinElementToJson(o, fieldsAlias) {
+    // A Gremlin g:Map encodes its entries as a flat [key, value, key, value, ...] array. Keys
+    // are either a typed T token (label/id) or a plain property-name string; values are either a
+    // plain string or a typed scalar. Build a plain object and serialise it with JSON.stringify
+    // so string values are escaped rather than concatenated into the output verbatim.
+    const result = {};
+    let currentKey = null;
+    let expectKey = true;
     o['@value'].forEach(v => {
         if (v['@value'] != undefined) {
-            if (v['@value'] == 'label')
-                data += '"type":';
-            if (v['@value'] == 'id')
-                //data += '"id":';
-                data += '"' + fieldsAlias["id"] + '":';
-            if (v['@type'] == 'g:Int32' || v['@type'] == 'g:Double' || v['@type'] == 'g:Int64')
-                data += v['@value'] + ', ';
-            isKey = !isKey;
-        } else {
-            if (isKey) {
-                data += '"' + fieldsAlias[v] + '":';
-                isKey = false;
+            if (v['@value'] == 'label') {
+                currentKey = 'type';
+                expectKey = false;
+            } else if (v['@value'] == 'id') {
+                currentKey = fieldsAlias['id'];
+                expectKey = false;
             } else {
-                data += '"' + v + '", ';
-                isKey = true;
+                if (v['@type'] == 'g:Int32' || v['@type'] == 'g:Double' || v['@type'] == 'g:Int64') {
+                    result[currentKey] = v['@value'];
+                }
+                expectKey = true;
+            }
+        } else {
+            if (expectKey) {
+                currentKey = fieldsAlias[v];
+                expectKey = false;
+            } else {
+                result[currentKey] = v;
+                expectKey = true;
             }
         }
     });
-    data = data.substring(0, data.length - 2);
-    data += '}';
-    return data;
+    return JSON.stringify(result);
 }
 
 
@@ -1344,6 +1350,13 @@ export function refactorGremlinqueryOutput(queryResult, fieldsAlias) {
 
     //const r = JSON.parse(queryResult).result.data;
     const r = queryResult;
+
+    if (r['@value'].length === 0) {
+        // A gremlin query that matched nothing returns an empty result set. Return a JSON
+        // null so the caller resolves the field to null, instead of throwing while reading
+        // an element that is not present.
+        return 'null';
+    }
 
     let data = '';
     let isScalar = false;
@@ -1474,6 +1487,70 @@ function toGremlinLiteral(valueNode, quoted) {
 }
 
 
+/**
+ * Validates that every argument placeholder in a Gremlin `@graphQuery` statement is isolated:
+ * a complete quoted token (`'$name'` or `"$name"`) or a standalone bare `$name`. A placeholder
+ * embedded in a string literal that also holds other text (for example `'K$code'`,
+ * `'airport-$id'`, `' $code '` or `'say "$code" here'`) is rejected.
+ *
+ * Such a placeholder is unsafe regardless of escaping: the substituted value is emitted as its
+ * own quoted literal, and those quotes close the string the author opened, leaving the value in
+ * code position where the escaping of quotes and backslashes never applies. Only names that are
+ * declared arguments are treated as placeholders; a literal `$text` that is not an argument is
+ * left alone.
+ *
+ * @param {string} statement the Gremlin @graphQuery statement
+ * @param {Iterable<string>} argNames the field's declared (and/or supplied) argument names
+ * @throws {GraphQLError} when an argument placeholder is embedded in a larger string literal
+ */
+export function assertGremlinArgumentPlaceholdersAreIsolated(statement, argNames) {
+    const args = new Set(argNames);
+    if (args.size === 0) {
+        return;
+    }
+    const placeholder = /\$([_A-Za-z][_0-9A-Za-z]*)/g;
+    let i = 0;
+    while (i < statement.length) {
+        const quote = statement[i];
+        if (quote !== "'" && quote !== '"') {
+            i++;
+            continue;
+        }
+        // Read the string literal body. A backslash escapes the next character, and the other
+        // quote character is literal content inside this string.
+        let j = i + 1;
+        let body = '';
+        let closed = false;
+        while (j < statement.length) {
+            const c = statement[j];
+            if (c === '\\') {
+                body += c + (statement[j + 1] ?? '');
+                j += 2;
+                continue;
+            }
+            if (c === quote) {
+                closed = true;
+                break;
+            }
+            body += c;
+            j++;
+        }
+        const names = [...body.matchAll(placeholder)].map(m => m[1]).filter(name => args.has(name));
+        if (names.length > 0) {
+            const isCompleteToken = /^\$[_A-Za-z][_0-9A-Za-z]*$/.test(body) && args.has(body.slice(1));
+            if (!isCompleteToken) {
+                const name = names[0];
+                throw new GraphQLError(
+                    `Unsupported Gremlin @graphQuery argument placeholder $${name}: a placeholder must be a ` +
+                    `complete quoted value ('$${name}' or "$${name}") or a bare $${name}, not embedded in a ` +
+                    `string with other text (${quote}${body}${closed ? quote : ''}).`);
+            }
+        }
+        i = closed ? j + 1 : statement.length;
+    }
+}
+
+
 function resolveGremlinQuery(obj, querySchemaInfo) {
     let gremlinQuery = {
         query:'',
@@ -1486,6 +1563,13 @@ function resolveGremlinQuery(obj, querySchemaInfo) {
     const selection = obj.definitions[0].selectionSet.selections[0];
     replaceVariableArgsWithValues(selection, querySchemaInfo.variables);
     const argumentsByName = new Map(selection.arguments.map(arg => [arg.name.value, arg.value]));
+
+    // Reject a placeholder embedded in a string literal with other text before substituting:
+    // its value would break out of the author's string regardless of escaping. Only complete
+    // quoted tokens and standalone bare placeholders are allowed.
+    assertGremlinArgumentPlaceholdersAreIsolated(
+        querySchemaInfo.graphQuery,
+        new Set([...argumentsByName.keys(), ...(querySchemaInfo.args ?? []).map(arg => arg.name)]));
 
     // A single pass over the statement: replacement text is not rescanned, so a `$` in a
     // value is not matched as another placeholder, and argument names that share a prefix do

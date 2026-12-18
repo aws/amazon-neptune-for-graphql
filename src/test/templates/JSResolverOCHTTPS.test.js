@@ -1,4 +1,4 @@
-import { initSchema, resolveGraphDBQueryFromAppSyncEvent, resolveGraphDBQuery, resolveGraphDBQueryFromEvent } from '../../../templates/JSResolverOCHTTPS.js'
+import { initSchema, resolveGraphDBQueryFromAppSyncEvent, resolveGraphDBQuery, resolveGraphDBQueryFromEvent, assertGremlinArgumentPlaceholdersAreIsolated, gremlinElementToJson, refactorGremlinqueryOutput } from '../../../templates/JSResolverOCHTTPS.js'
 import {readFileSync} from "fs";
 import {schemaParser} from "../../schemaParser.js";
 import {validatedSchemaModel} from "../../schemaModelValidator.js";
@@ -333,6 +333,57 @@ test('should quote a numeric value for a double-quoted gremlin placeholder', () 
         query: "g.V().has('airport', 'code', '22').elementMap()",
         parameters: {},
         language: 'gremlin'
+    });
+});
+
+test('should reject a gremlin placeholder embedded in a single-quoted string (resolver)', () => {
+    expect(() => resolveGraphDBQueryFromAppSyncEvent({
+        field: 'getAirportWithGremlinEmbeddedPrefix',
+        arguments: { code: 'SEA' },
+        selectionSetGraphQL: '{ city }'
+    })).toThrow(/placeholder \$code/);
+});
+
+test('should reject a gremlin placeholder embedded in a vertex id string (resolver)', () => {
+    expect(() => resolveGraphDBQueryFromAppSyncEvent({
+        field: 'getAirportWithGremlinIdPrefix',
+        arguments: { id: '1' },
+        selectionSetGraphQL: '{ city }'
+    })).toThrow(/placeholder \$id/);
+});
+
+describe('assertGremlinArgumentPlaceholdersAreIsolated', () => {
+    // a placeholder embedded in a string literal with other text must be rejected
+    const embedded = [
+        "g.V().has('airport', 'code', 'K$code').elementMap()",
+        "g.V().has('airport', 'code', '$code-X').elementMap()",
+        "g.V().has('airport', 'code', ' $code ').elementMap()",
+        "g.V().has('airport', 'code', 'say \"$code\" here').elementMap()",
+        "g.V().has('airport', 'code', TextP.regex('^$code')).elementMap()",
+        "g.V('airport-$id').elementMap()",
+        "g.V().has('airport', 'code', '$a$b').elementMap()"
+    ];
+    test.each(embedded)('rejects embedded placeholder: %s', (statement) => {
+        expect(() => assertGremlinArgumentPlaceholdersAreIsolated(statement, ['code', 'id', 'a', 'b']))
+            .toThrow(/complete quoted value|bare \$/);
+    });
+
+    // complete quoted tokens, bare placeholders, and non-argument $text are allowed
+    const allowed = [
+        "g.V().has('airport', 'code', '$code').elementMap()",
+        "g.V().has('airport', 'code', \"$code\").elementMap()",
+        "g.V().has('airport', 'runways', $runways).elementMap()",
+        "g.V().has('airport', 'code', '$notAnArg').elementMap()",
+        "g.V().hasLabel('country').count()"
+    ];
+    test.each(allowed)('allows: %s', (statement) => {
+        expect(() => assertGremlinArgumentPlaceholdersAreIsolated(statement, ['code', 'runways']))
+            .not.toThrow();
+    });
+
+    test('does nothing when the field has no arguments', () => {
+        expect(() => assertGremlinArgumentPlaceholdersAreIsolated("g.V('airport-$id').elementMap()", []))
+            .not.toThrow();
     });
 });
 
@@ -1798,4 +1849,58 @@ test('should log detailed error when GraphQL selection set field type cannot be 
     );
     
     consoleSpy.mockRestore();
+});
+
+describe('gremlinElementToJson', () => {
+    const fieldsAlias = { id: 'id', code: 'code', desc: 'desc' };
+
+    function gremlinMap(entries) {
+        return { '@type': 'g:Map', '@value': entries };
+    }
+
+    const label = { '@type': 'g:T', '@value': 'label' };
+    const idKey = { '@type': 'g:T', '@value': 'id' };
+
+    test('produces valid JSON with typed id and string fields', () => {
+        const element = gremlinMap([
+            label, 'airport',
+            idKey, { '@type': 'g:Int64', '@value': 123 },
+            'code', 'ATL'
+        ]);
+        const json = gremlinElementToJson(element, fieldsAlias);
+        expect(JSON.parse(json)).toEqual({ type: 'airport', id: 123, code: 'ATL' });
+    });
+
+    test('escapes string values that contain quotes so the result stays valid JSON', () => {
+        const element = gremlinMap([
+            label, 'airport',
+            'desc', 'Hartsfield "Jackson"'
+        ]);
+        const json = gremlinElementToJson(element, fieldsAlias);
+        // Old concatenation produced invalid JSON here; JSON.parse must now succeed.
+        expect(JSON.parse(json)).toEqual({ type: 'airport', desc: 'Hartsfield "Jackson"' });
+    });
+
+    test('refactorGremlinqueryOutput emits a parseable array for a g:List of maps', () => {
+        const element = gremlinMap([label, 'airport', 'code', 'ATL']);
+        const result = {
+            '@type': 'g:List',
+            '@value': [ { '@type': 'g:List', '@value': [element] } ]
+        };
+        const out = refactorGremlinqueryOutput(result, fieldsAlias);
+        expect(JSON.parse(out)).toEqual([{ type: 'airport', code: 'ATL' }]);
+    });
+
+    test('refactorGremlinqueryOutput returns json null for an empty result set', () => {
+        // A single-node gremlin field that matches nothing returns an empty result set;
+        // it should resolve to null rather than throwing while reading a missing element.
+        const result = refactorGremlinqueryOutput({ '@type': 'g:List', '@value': [] }, {});
+        expect(result).toBe('null');
+        expect(JSON.parse(result)).toBeNull();
+    });
+
+    test('refactorGremlinqueryOutput returns a scalar result unchanged', () => {
+        const countResult = { '@type': 'g:List', '@value': [{ '@type': 'g:Int64', '@value': 237 }] };
+        expect(refactorGremlinqueryOutput(countResult, {})).toBe(237);
+    });
 });

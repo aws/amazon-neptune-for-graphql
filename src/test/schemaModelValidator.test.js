@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { loggerInit } from '../logger.js';
-import { validatedSchemaModel } from '../schemaModelValidator.js';
+import { validatedSchemaModel, assertSchemaGremlinPlaceholdersAreIsolated } from '../schemaModelValidator.js';
 import { schemaParser, schemaStringify } from '../schemaParser.js';
 
 describe('validatedSchemaModel', () => {
@@ -154,4 +154,50 @@ describe('validatedSchemaModel', () => {
         const timestamp = Date.now();
         return await import(`../schemaModelValidator.js?t=${timestamp}`);
     }
+});
+
+describe('assertSchemaGremlinPlaceholdersAreIsolated', () => {
+    beforeAll(() => {
+        loggerInit('./output', false, 'silent');
+    });
+
+    function schemaWithGremlinField(statement) {
+        return schemaParser(`
+            type Airport {
+                code: String
+            }
+            type Query {
+                getAirport(code: String, id: ID): Airport @graphQuery(statement: "${statement}")
+            }
+        `);
+    }
+
+    test.each([
+        ["g.V().has('airport', 'code', 'K$code').elementMap()"],
+        ["g.V('airport-$id').elementMap()"]
+    ])('rejects an embedded placeholder: %s', (statement) => {
+        expect(() => assertSchemaGremlinPlaceholdersAreIsolated(schemaWithGremlinField(statement)))
+            .toThrow(/placeholder/);
+    });
+
+    test.each([
+        ["g.V().has('airport', 'code', '$code').elementMap()"],
+        ["g.V().has('airport', 'code', $code).elementMap()"],
+        ["g.V().has('airport', 'region', 'US-WA').elementMap()"]
+    ])('allows an isolated or absent placeholder: %s', (statement) => {
+        expect(() => assertSchemaGremlinPlaceholdersAreIsolated(schemaWithGremlinField(statement)))
+            .not.toThrow();
+    });
+
+    test('ignores non-Gremlin (openCypher) statements', () => {
+        const model = schemaParser(`
+            type Airport {
+                code: String
+            }
+            type Query {
+                getAirport(code: String): Airport @graphQuery(statement: "MATCH (a:airport {code: 'K$code'}) RETURN a")
+            }
+        `);
+        expect(() => assertSchemaGremlinPlaceholdersAreIsolated(model)).not.toThrow();
+    });
 });
