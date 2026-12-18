@@ -1,6 +1,6 @@
 {
   "name": "lambda4appsyncsdk",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "description": "AWS Lambda function to bridge AppSync to Neptune",
   "main": "index.mjs",
   "type": "module",

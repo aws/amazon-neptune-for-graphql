@@ -1,4 +1,4 @@
-# Deploy the GraphQL API resources with CDK - v2.2.1
+# Deploy the GraphQL API resources with CDK
 
 If your organization requires using CDK to deploy AWS resources, here is an end
 to end example.

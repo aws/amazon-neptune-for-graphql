@@ -1,6 +1,6 @@
 {
   "name": "lambda4appsynchttp",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "description": "AWS Lambda function to bridge AppSync to Neptune or Neptune Analytics",
   "main": "index.mjs",
   "type": "module",
